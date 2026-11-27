@@ -2,9 +2,11 @@
 Manipulator - bulk filename editor with regex filtering.
 
 The "path" input accepts either a directory (in which case every non-directory
-child is a candidate) or a single file path. A regex filter narrows the
-candidate set; the "Invert" toggle keeps only files that do NOT match.
-Exactly one of four rename operations runs against the resulting set:
+child is a candidate) or a single file path. "Include directories" widens the
+candidate set to directories as well, and "Only directories" narrows it to
+directories alone. A regex filter narrows the candidate set; the "Invert"
+toggle keeps only names that do NOT match. Exactly one of four rename
+operations runs against the resulting set:
 
     Append   - insert text before the file extension
     Prepend  - insert text at the start of the filename
@@ -168,13 +170,29 @@ def normalize_path(text: str) -> Path:
     return Path(text)
 
 
-def gather_candidates(path: Path, recursive: bool) -> list[Path]:
+def gather_candidates(
+    path: Path,
+    recursive: bool,
+    include_dirs: bool = False,
+    only_dirs: bool = False,
+) -> list[Path]:
+    """Collect rename candidates under `path`. Files only by default;
+    `include_dirs` adds directories to that set, `only_dirs` replaces it with
+    directories alone (and wins if both are set)."""
+
+    def keep(p: Path) -> bool:
+        if only_dirs:
+            return p.is_dir()
+        if include_dirs:
+            return p.is_file() or p.is_dir()
+        return p.is_file()
+
     if path.is_file():
-        return [path]
+        return [] if only_dirs else [path]
     if path.is_dir():
         it = path.rglob("*") if recursive else path.iterdir()
         return sorted(
-            (p for p in it if p.is_file()),
+            (p for p in it if keep(p)),
             key=lambda p: str(p).lower(),
         )
     raise FileNotFoundError(f"Path does not exist: {path}")
@@ -191,9 +209,13 @@ def apply_filter(
     return [p for p in items if rx.search(p.name)]
 
 
-def new_name(src: Path, op: int, a: str, b: str, flags: int = 0) -> str:
+def new_name(
+    src: Path, op: int, a: str, b: str, flags: int = 0, is_dir: bool = False
+) -> str:
     name = src.name
-    stem, ext = src.stem, src.suffix
+    # A directory has no extension to protect: "Season 1.5" must stay whole
+    # rather than splitting into stem "Season 1" + suffix ".5".
+    stem, ext = (name, "") if is_dir else (src.stem, src.suffix)
     if op == OP_APPEND:
         return f"{stem}{a}{ext}"
     if op == OP_PREPEND:
@@ -210,7 +232,7 @@ def build_plan(
 ) -> list[Rename]:
     plan: list[Rename] = []
     for src in items:
-        candidate = new_name(src, op, a, b, flags)
+        candidate = new_name(src, op, a, b, flags, is_dir=src.is_dir())
         if candidate and candidate != src.name:
             plan.append(Rename(src, src.with_name(candidate)))
     return plan
@@ -228,6 +250,8 @@ class App:
         self.filter_invert = BooleanVar(value=False)
         self.case_insensitive = BooleanVar(value=False)
         self.recursive = BooleanVar(value=False)
+        self.include_dirs = BooleanVar(value=False)
+        self.only_dirs = BooleanVar(value=False)
         self.append_var = StringVar()
         self.prepend_var = StringVar()
         self.remove_var = StringVar()
@@ -250,6 +274,15 @@ class App:
         self._apply_theme()
         self.pref_dark_mode.trace_add("write", lambda *_: self._apply_theme())
 
+        # The two directory scopes are alternatives, so ticking one clears
+        # the other rather than leaving a contradictory pair on screen.
+        self.include_dirs.trace_add(
+            "write", lambda *_: self._sync_dir_scope(self.include_dirs, self.only_dirs)
+        )
+        self.only_dirs.trace_add(
+            "write", lambda *_: self._sync_dir_scope(self.only_dirs, self.include_dirs)
+        )
+
         self._build_menu()
         self._build_ui()
         self._apply_remembered_state()
@@ -258,6 +291,11 @@ class App:
 
     def _apply_theme(self) -> None:
         sv_ttk.set_theme("dark" if self.pref_dark_mode.get() else "light")
+
+    @staticmethod
+    def _sync_dir_scope(changed: BooleanVar, other: BooleanVar) -> None:
+        if changed.get() and other.get():
+            other.set(False)
 
     def _build_menu(self) -> None:
         menubar = Menu(self.root)
@@ -331,6 +369,8 @@ class App:
             self.filter_invert.set(bool(inputs.get("filter_invert", False)))
             self.case_insensitive.set(bool(inputs.get("case_insensitive", False)))
             self.recursive.set(bool(inputs.get("recursive", False)))
+            self.include_dirs.set(bool(inputs.get("include_dirs", False)))
+            self.only_dirs.set(bool(inputs.get("only_dirs", False)))
             try:
                 self.op_var.set(int(inputs.get("op", OP_APPEND)))
             except (TypeError, ValueError):
@@ -357,6 +397,8 @@ class App:
                 "filter_invert": self.filter_invert.get(),
                 "case_insensitive": self.case_insensitive.get(),
                 "recursive": self.recursive.get(),
+                "include_dirs": self.include_dirs.get(),
+                "only_dirs": self.only_dirs.get(),
                 "op": self.op_var.get(),
                 "append": self.append_var.get(),
                 "prepend": self.prepend_var.get(),
@@ -398,6 +440,12 @@ class App:
             side="left"
         )
         ttk.Checkbutton(opts, text="Recursive", variable=self.recursive).pack(
+            side="left", padx=(12, 0)
+        )
+        ttk.Checkbutton(
+            opts, text="Include directories", variable=self.include_dirs
+        ).pack(side="left", padx=(12, 0))
+        ttk.Checkbutton(opts, text="Only directories", variable=self.only_dirs).pack(
             side="left", padx=(12, 0)
         )
 
@@ -533,7 +581,12 @@ class App:
     def _collect_plan(self) -> tuple[list[Rename], list[Path], Path] | None:
         try:
             path = normalize_path(self.path_var.get())
-            candidates = gather_candidates(path, self.recursive.get())
+            candidates = gather_candidates(
+                path,
+                self.recursive.get(),
+                self.include_dirs.get(),
+                self.only_dirs.get(),
+            )
             flags = re.IGNORECASE if self.case_insensitive.get() else 0
             filtered = apply_filter(
                 candidates,
@@ -613,7 +666,8 @@ class App:
                 f"{len(collisions)} target name(s) already exist. Resolve before applying.",
             )
             return
-        if not messagebox.askyesno("Apply changes", f"Rename {len(plan)} file(s)?"):
+        noun = "item" if any(r.src.is_dir() for r in plan) else "file"
+        if not messagebox.askyesno("Apply changes", f"Rename {len(plan)} {noun}(s)?"):
             return
         renamed, errors = self._apply_plan(plan)
         self._show_plan_after(plan, renamed, errors, root)
@@ -623,14 +677,16 @@ class App:
                 f"Renamed {len(renamed)}, {len(errors)} error(s). See list for details.",
             )
         else:
-            self.status_var.set(f"Renamed {len(renamed)} file(s).")
+            self.status_var.set(f"Renamed {len(renamed)} {noun}(s).")
 
     def _apply_plan(
         self, plan: list[Rename]
     ) -> tuple[list[Rename], list[tuple[Rename, str]]]:
         renamed: list[Rename] = []
         errors: list[tuple[Rename, str]] = []
-        for r in plan:
+        # Deepest paths first: renaming a directory would invalidate the
+        # source paths already recorded for anything inside it.
+        for r in sorted(plan, key=lambda r: len(r.src.parts), reverse=True):
             try:
                 r.src.rename(r.dst)
                 renamed.append(r)

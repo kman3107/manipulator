@@ -11,6 +11,7 @@ A small desktop utility for bulk filename editing with regex filtering. Point it
   - **Replace** regex matches with a replacement string
 - **Regex filter** to limit which files are touched. Supports invert (edit only files that do *not* match) and an optional case-insensitive mode.
 - **Recursive** directory walk (off by default).
+- **Directory scope**: files only by default. **Include directories** renames directories alongside files; **Only directories** renames directories alone. The two are alternatives - ticking one clears the other.
 - **Single-file mode**: drop a path to one specific file instead of a directory.
 - **Drag-and-drop** the path into the Path field from your file manager.
 - **Preview** lists the proposed renames in a table; collisions with existing files are flagged in red and block Apply.
@@ -63,6 +64,8 @@ The output appears in `dist/Manipulator/`. macOS works from source but is not pa
 
 - **Filter is `re.search` against the bare filename**, not the full path. Empty filter = all candidates.
 - **The Replace and Remove fields take regex.** Append and Prepend are literal text.
+- **Directory names are treated as whole names**, with no extension split - Append on `Season 1.5` gives `Season 1.5<text>`, not `Season 1<text>.5`.
+- **Recursive renames run deepest-first**, so renaming a parent directory in the same pass as its contents works: the children are renamed before the parent path changes underneath them.
 - **Collision detection** uses `Path.samefile`, so a case-only rename on Windows (`MOVIE.srt` -> `movie.srt`) is not falsely flagged as a conflict.
 - **Window position recovery**: if the saved geometry would land off-screen (e.g. on a now-disconnected second monitor), it is discarded on startup. `Preferences -> Reset window position` re-centers manually.
 - **Configuration** is stored under the standard per-OS location by default:
