@@ -43,14 +43,16 @@ uv run main.py
 Local build (one platform at a time, since PyInstaller is not a cross-compiler):
 
 ```
-uv run --with pyinstaller pyinstaller \
-    --noconsole \
-    --onedir \
-    --noupx \
-    --clean \
-    --name Manipulator \
-    --collect-all tkinterdnd2 \
-    --collect-all sv_ttk \
+uv run --with pyinstaller pyinstaller ^
+    --noconsole ^
+    --onedir ^
+    --noupx ^
+    --clean ^
+    --name Manipulator ^
+    --collect-all tkinterdnd2 ^
+    --collect-all sv_ttk ^
+    --icon favicon.ico ^
+    --add-data "favicon.ico:." ^
     main.py
 ```
 

@@ -49,6 +49,8 @@ jobs:
             --name Manipulator \
             --collect-all tkinterdnd2 \
             --collect-all sv_ttk \
+            --icon favicon.ico \
+            --add-data "favicon.ico:." \
             main.py
 
       - name: Package (Windows)

@@ -32,6 +32,7 @@ from tkinter import (
     IntVar,
     Menu,
     StringVar,
+    TclError,
     filedialog,
     messagebox,
     ttk,
@@ -124,6 +125,12 @@ def portable_config_path() -> Path:
     else:
         base = Path(__file__).resolve().parent
     return base / "config.json"
+
+
+def icon_path() -> Path:
+    # PyInstaller points __file__ into its bundle directory, which is where
+    # --add-data puts the icon, so this works both frozen and from source.
+    return Path(__file__).resolve().parent / "favicon.ico"
 
 
 def load_config() -> tuple[dict, bool]:
@@ -242,6 +249,13 @@ class App:
     def __init__(self, root: TkinterDnD.Tk) -> None:
         self.root = root
         root.title(APP_NAME)
+        try:
+            # default= also covers any child windows and dialogs.
+            root.iconbitmap(default=str(icon_path()))
+        except TclError:
+            # Missing file, or a platform where Tk can't read .ico (Linux):
+            # the stock icon is fine.
+            pass
         root.geometry(f"{DEFAULT_W}x{DEFAULT_H}")
         root.minsize(700, 500)
 
