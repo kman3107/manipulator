@@ -15,7 +15,7 @@ A small desktop utility for bulk filename editing with regex filtering. Point it
 - **Single-file mode**: drop a path to one specific file instead of a directory.
 - **Drag-and-drop** the path into the Path field from your file manager.
 - **Preview** lists the proposed renames in a table; collisions with existing files are flagged in red and block Apply.
-- **Light / dark theme** toggle (sv-ttk).
+- **Light / dark theme** toggle (sv-ttk), including the menu bar and, on Windows, the title bar.
 - **Optional persistence**: remember window position and/or last used inputs across launches. Config can live in the OS-standard per-user location or alongside the executable for a portable install.
 - Handles UNC paths (`\\server\share\...`), mapped drives, and Unicode filenames.
 
@@ -79,7 +79,7 @@ The output appears in `dist/Manipulator/`. macOS works from source but is not pa
 
 ## Limitations
 
-- Tk's menu bar and native dialogs (`filedialog`, `messagebox`) follow the OS theme, not sv-ttk - in dark mode you will have a dark window body with a light menu/dialog. This is a Tk limitation.
+- Native dialogs (`filedialog`, `messagebox`) follow the OS, not the app's theme - in dark mode they may still appear light.
 - macOS is not part of the release pipeline. The code runs there fine; build from source if you want a `.app`.
 
 ## Use of "AI"

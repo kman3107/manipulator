@@ -53,6 +53,11 @@ APP_NAME = "Manipulator"
 DEFAULT_W, DEFAULT_H = 820, 600
 OP_APPEND, OP_PREPEND, OP_REMOVE, OP_REPLACE = 1, 2, 3, 4
 
+# Menu colours, chosen to match sv-ttk, which doesn't style menus on Windows.
+MENU_DARK = {"bar": "#1c1c1c", "hover": "#333333", "menu": "#292929", "text": "#fafafa"}
+MENU_LIGHT = {"bar": "#fafafa", "hover": "#e5e5e5", "menu": "#f3f3f3", "text": "#1c1c1c"}
+MENU_SELECTED, MENU_SELECTED_TEXT = "#2f60d8", "#ffffff"
+
 
 def _parse_geometry(geom: str) -> tuple[int, int, int, int] | None:
     m = re.match(r"^(\d+)x(\d+)([+-])(-?\d+)([+-])(-?\d+)$", geom)
@@ -101,6 +106,28 @@ def _geometry_on_screen(root, geom: str, min_visible: int = 40) -> bool:
     if visible_w < min_visible:
         return False
     return True
+
+
+def set_title_bar(window, dark: bool) -> None:
+    """Make the window's title bar dark or light. Windows draws it, so ttk
+    themes can't reach it; does nothing on other platforms."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        enabled = ctypes.c_int(dark)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            ctypes.byref(enabled),
+            ctypes.sizeof(enabled),
+        )
+    except (AttributeError, OSError):
+        pass
 
 
 def config_dir() -> Path:
@@ -248,6 +275,7 @@ def build_plan(
 class App:
     def __init__(self, root: TkinterDnD.Tk) -> None:
         self.root = root
+        root.withdraw()  # avoid a light flash before the theme is applied
         root.title(APP_NAME)
         try:
             # default= also covers any child windows and dialogs.
@@ -285,6 +313,7 @@ class App:
         self.pref_dark_mode.set(bool(self._cfg.get("dark_mode", False)))
         self.pref_portable_config.set(is_portable)
 
+        self._build_menu()
         self._apply_theme()
         self.pref_dark_mode.trace_add("write", lambda *_: self._apply_theme())
 
@@ -297,14 +326,67 @@ class App:
             "write", lambda *_: self._sync_dir_scope(self.only_dirs, self.include_dirs)
         )
 
-        self._build_menu()
         self._build_ui()
         self._apply_remembered_state()
 
         root.protocol("WM_DELETE_WINDOW", self._on_close)
+        root.deiconify()
 
     def _apply_theme(self) -> None:
-        sv_ttk.set_theme("dark" if self.pref_dark_mode.get() else "light")
+        dark = self.pref_dark_mode.get()
+        sv_ttk.set_theme("dark" if dark else "light")
+        set_title_bar(self.root, dark)
+
+        # ttk styles belong to the active theme, so set these on every switch.
+        colours = MENU_DARK if dark else MENU_LIGHT
+        style = ttk.Style(self.root)
+        style.configure("Menubar.TFrame", background=colours["bar"])
+        # A menu button without border or arrow, to look like a normal menu bar.
+        style.layout(
+            "Menubar.TMenubutton",
+            [
+                (
+                    "Menubutton.border",
+                    {
+                        "sticky": "nswe",
+                        "children": [
+                            (
+                                "Menubutton.padding",
+                                {
+                                    "sticky": "nswe",
+                                    "children": [("Menubutton.label", {"sticky": ""})],
+                                },
+                            )
+                        ],
+                    },
+                )
+            ],
+        )
+        style.configure(
+            "Menubar.TMenubutton",
+            font="TkMenuFont",
+            padding=(10, 4),
+            borderwidth=0,
+            relief="flat",
+            background=colours["bar"],
+            foreground=colours["text"],
+        )
+        style.map(
+            "Menubar.TMenubutton",
+            background=[
+                ("active", colours["hover"]),
+                ("pressed", colours["hover"]),
+                ("focus", colours["hover"]),
+            ],
+        )
+        for menu in self._menus:
+            menu.configure(
+                background=colours["menu"],
+                foreground=colours["text"],
+                activebackground=MENU_SELECTED,
+                activeforeground=MENU_SELECTED_TEXT,
+                selectcolor=colours["text"],
+            )
 
     @staticmethod
     def _sync_dir_scope(changed: BooleanVar, other: BooleanVar) -> None:
@@ -312,10 +394,12 @@ class App:
             other.set(False)
 
     def _build_menu(self) -> None:
-        menubar = Menu(self.root)
-        self.root.config(menu=menubar)
+        # Menu buttons instead of a native menu bar, which Windows always
+        # draws light.
+        bar = ttk.Frame(self.root, style="Menubar.TFrame")
+        bar.pack(side="top", fill="x")
 
-        prefs = Menu(menubar, tearoff=0)
+        prefs = self._add_menu(bar, "Preferences")
         prefs.add_checkbutton(
             label="Dark mode",
             variable=self.pref_dark_mode,
@@ -338,11 +422,19 @@ class App:
             label="Reset window position",
             command=self._reset_window_position,
         )
-        menubar.add_cascade(label="Preferences", menu=prefs)
 
-        helpm = Menu(menubar, tearoff=0)
+        helpm = self._add_menu(bar, "Help")
         helpm.add_command(label=f"About {APP_NAME}", command=self._show_about)
-        menubar.add_cascade(label="Help", menu=helpm)
+
+        self._menus = (prefs, helpm)
+
+    @staticmethod
+    def _add_menu(bar: ttk.Frame, label: str) -> Menu:
+        button = ttk.Menubutton(bar, text=label, style="Menubar.TMenubutton")
+        button.pack(side="left")
+        menu = Menu(button, tearoff=0)
+        button.configure(menu=menu)
+        return menu
 
     def _show_about(self) -> None:
         tk_ver = self.root.tk.call("info", "patchlevel")
