@@ -21,7 +21,7 @@ A small desktop utility for bulk filename editing with regex filtering. Point it
 
 ## Requirements
 
-- Python 3.13+
+- Python 3.15+
 - [uv](https://docs.astral.sh/uv/) for dependency management
 
 Dependencies (managed by uv via `pyproject.toml` / `uv.lock`):
