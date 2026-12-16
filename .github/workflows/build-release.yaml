@@ -25,23 +25,40 @@ jobs:
         include:
           - os: windows-latest
             label: windows-x64
-          - os: ubuntu-22.04
+          # The Linux build needs glibc at least as new as the build machine's:
+          # 24.04 (glibc 2.39) runs on Debian 13+ and Ubuntu 24.04+.
+          - os: ubuntu-24.04
             label: linux-x64
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
         with:
-          enable-cache: true
+          persist-credentials: false
+
+      # setup-uv no longer publishes major tags (@v10), only exact versions.
+      # The cache is left on its default, which skips tag pushes so a
+      # release is never built from a possibly tampered cache.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Sync project dependencies
         run: uv sync --locked
 
+      - name: Read version
+        id: version
+        shell: bash
+        run: |
+          version="$(uv version --short)"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the project version $version in pyproject.toml"
+            exit 1
+          fi
+          echo "archive=Manipulator-v$version-${{ matrix.label }}" >> "$GITHUB_OUTPUT"
+
+      # PyInstaller comes from the dev dependency group, so the locked version is used.
       - name: Build with PyInstaller
         shell: bash
         run: |
-          uv run --with pyinstaller pyinstaller \
+          uv run pyinstaller \
             --noconsole \
             --onedir \
             --noupx \
@@ -56,17 +73,17 @@ jobs:
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path dist/Manipulator -DestinationPath Manipulator-${{ matrix.label }}.zip
+        run: Compress-Archive -Path dist/Manipulator -DestinationPath ${{ steps.version.outputs.archive }}.zip
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: tar -C dist -czf Manipulator-${{ matrix.label }}.tar.gz Manipulator
+        run: tar -C dist -czf ${{ steps.version.outputs.archive }}.tar.gz Manipulator
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Manipulator-${{ matrix.label }}
-          path: Manipulator-${{ matrix.label }}.*
+          path: ${{ steps.version.outputs.archive }}.*
           if-no-files-found: error
 
   release:
@@ -78,7 +95,7 @@ jobs:
       contents: write
     steps:
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: Manipulator-*
@@ -88,10 +105,10 @@ jobs:
         run: ls -R artifacts
 
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            artifacts/Manipulator-windows-x64.zip
-            artifacts/Manipulator-linux-x64.tar.gz
+            artifacts/Manipulator-v*-windows-x64.zip
+            artifacts/Manipulator-v*-linux-x64.tar.gz

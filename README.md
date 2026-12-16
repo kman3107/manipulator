@@ -60,7 +60,9 @@ The output appears in `dist/Manipulator/`. macOS works from source but is not pa
 
 ### CI release builds
 
-`.github/workflows/build-release.yaml` builds Windows x64 and Linux x64 (Debian-compatible glibc) binaries on every `v*` tag push and publishes them as a GitHub Release. A `workflow_dispatch` trigger is included so the pipeline can be run manually without cutting a tag.
+`.github/workflows/build-release.yaml` builds Windows x64 and Linux x64 binaries on every `v*` tag push and publishes them as a GitHub Release, named with the version (e.g. `Manipulator-v2.0.3-windows-x64.zip`). The tag must match the version in `pyproject.toml` (tag `v2.0.3` for version `2.0.3`), or the build fails - set it with `uv version` before tagging. A `workflow_dispatch` trigger is included so the pipeline can be run manually without cutting a tag; that builds the archives without publishing a release.
+
+The Linux build is made on Ubuntu 24.04 and needs glibc 2.39 or newer, so it runs on Ubuntu 24.04+ and Debian 13 (Trixie)+, but not on Debian 12 (Bookworm) or older.
 
 ## Usage notes
 
