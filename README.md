@@ -68,6 +68,7 @@ The Linux build is made on Ubuntu 24.04 and needs glibc 2.39 or newer, so it run
 
 - **Filter is `re.search` against the bare filename**, not the full path. Empty filter = all candidates.
 - **The Replace and Remove fields take regex.** Append and Prepend are literal text.
+- **A `:` in the Filter, Remove and Replace patterns also matches colon lookalikes.** Windows doesn't allow a real colon in names, so names that seem to have one contain a similar character instead (such as `：` or `꞉`). For the same reason, the new name can't contain a real `:` on Windows.
 - **Directory names are treated as whole names**, with no extension split - Append on `Season 1.5` gives `Season 1.5<text>`, not `Season 1<text>.5`.
 - **Recursive renames run deepest-first**, so renaming a parent directory in the same pass as its contents works: the children are renamed before the parent path changes underneath them.
 - **Collision detection** uses `Path.samefile`, so a case-only rename on Windows (`MOVIE.srt` -> `movie.srt`) is not falsely flagged as a conflict.

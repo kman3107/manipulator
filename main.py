@@ -232,12 +232,40 @@ def gather_candidates(
     raise FileNotFoundError(f"Path does not exist: {path}")
 
 
+# Windows forbids ":" in names, so what looks like one is another character:
+# fullwidth colon, modifier letter colon, ratio, or one of the private-use
+# characters that network shares and Unix tools store in place of a colon.
+COLON_LOOKALIKES = "\uff1a\ua789\u2236\uf022\uf03a"
+
+
+def expand_colons(pattern: str) -> str:
+    """Make each literal ":" in a regex also match its lookalikes. Colons that
+    are regex syntax, as in "(?:...)" and "(?i:...)", are left alone."""
+    out: list[str] = []
+    in_class = False
+    for m in re.finditer(r"\(\?[a-zA-Z-]*:|\[\^?\]?|\\.|.", pattern, re.DOTALL):
+        token = m[0]
+        if in_class:
+            if token in (":", "\\:"):
+                # Keep ":" at the outer end, so ranges like "[:-@]" stay valid.
+                starts_range = pattern.startswith("-", m.end())
+                token = COLON_LOOKALIKES + ":" if starts_range else ":" + COLON_LOOKALIKES
+            elif token == "]":
+                in_class = False
+        elif token.startswith("["):
+            in_class = True
+        elif token in (":", "\\:"):
+            token = f"[:{COLON_LOOKALIKES}]"
+        out.append(token)
+    return "".join(out)
+
+
 def apply_filter(
     items: list[Path], pattern: str, invert: bool, flags: int = 0
 ) -> list[Path]:
     if not pattern:
         return list(items)
-    rx = re.compile(pattern, flags)
+    rx = re.compile(expand_colons(pattern), flags)
     if invert:
         return [p for p in items if not rx.search(p.name)]
     return [p for p in items if rx.search(p.name)]
@@ -255,9 +283,9 @@ def new_name(
     if op == OP_PREPEND:
         return f"{a}{name}"
     if op == OP_REMOVE:
-        return re.sub(a, "", name, flags=flags) if a else name
+        return re.sub(expand_colons(a), "", name, flags=flags) if a else name
     if op == OP_REPLACE:
-        return re.sub(a, b, name, flags=flags) if a else name
+        return re.sub(expand_colons(a), b, name, flags=flags) if a else name
     raise ValueError(f"Unknown operation: {op}")
 
 
